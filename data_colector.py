@@ -207,7 +207,7 @@ def dihedral_coeffs(input_file, dihedral_data, headers_dict, dihedral_types):
     return dihedral_types_coeffs, dihedral_style
 
 def improper_coeffs(input_file, improper_data, headers_dict, improper_types):
-   
+    
     lammps_data = np.loadtxt(input_file,
                              skiprows=headers_dict['Improper Coeffs'] + 2,
                              max_rows=improper_types)
@@ -216,57 +216,54 @@ def improper_coeffs(input_file, improper_data, headers_dict, improper_types):
     if lammps_data.ndim == 1:
         lammps_data = lammps_data.reshape(1, -1)  # Convert to 2D array with 1 row
 
+    improper_types_coeffs = improper_data[['dihedral_type', 'element_i', 'element_j', 'element_k', 'element_l']].drop_duplicates()
+    improper_types_coeffs = improper_types_coeffs.rename(columns={'dihedral_type': 'improper_type'})
+    improper_types_coeffs = improper_types_coeffs.sort_values(by='improper_type').reset_index(drop=True)
 
+    
     if lammps_data.shape[1] == 6:
-        improper_style="fourier"
-        column_names=['improper_type','k_lammps','C0_lammps','C1_lammps','C2_lammps','all']
-        improper_coeffs=pd.DataFrame(lammps_data, columns=column_names)
+        improper_style = "fourier"
+        column_names = ['improper_type', 'k_lammps', 'C0_lammps', 'C1_lammps', 'C2_lammps', 'all']
+        improper_coeffs = pd.DataFrame(lammps_data, columns=column_names)
 
-        improper_coeffs[['k_eff_lammps', 'theta0_deg']] =improper_coeffs.apply(
-        lambda row: fe.get_fourier_harmonic_params(K_fourier=row['k_lammps'],
-                                        C0=row['C0_lammps'],
-                                        C1=row['C1_lammps'],
-                                        C2=row['C2_lammps']), axis=1, result_type="expand")
+        improper_coeffs[['k_eff_lammps', 'theta0_deg']] = improper_coeffs.apply(
+            lambda row: fe.get_fourier_harmonic_params(K_fourier=row['k_lammps'],
+                                                       C0=row['C0_lammps'],
+                                                       C1=row['C1_lammps'],
+                                                       C2=row['C2_lammps']), axis=1, result_type="expand")
         
-        improper_coeffs['k_eff_gromacs']=improper_coeffs['k_eff_lammps']*4.184
+        improper_coeffs['k_eff_gromacs'] = improper_coeffs['k_eff_lammps'] * 4.184
+        
+        cols_to_merge = ['improper_type', 'k_eff_gromacs', 'theta0_deg']
 
-    if lammps_data.shape[1] == 4:
-        improper_style="cvff_harmonic"
-        column_names=['improper_type','k_lammps','d_lammps','n_lammps']
-        improper_coeffs=pd.DataFrame(lammps_data, columns=column_names[:lammps_data.shape[1]])
-
+    elif lammps_data.shape[1] == 4:
+        improper_style = "cvff"
+        column_names = ['improper_type', 'k_lammps', 'd_lammps', 'n_lammps']
+        improper_coeffs = pd.DataFrame(lammps_data, columns=column_names[:lammps_data.shape[1]])
+        
         improper_coeffs[['K_gromacs', 'phi_s_gromacs', 'n_gromacs']] = improper_coeffs.apply(
             lambda row: fe.get_harmonic_dihedral_params(K_lammps=row['k_lammps'],
-                                          d_lammps=row['d_lammps'],
-                                          n_lammps=row['n_lammps']), axis=1, result_type="expand")
+                                                        d_lammps=row['d_lammps'],
+                                                        n_lammps=row['n_lammps']), axis=1, result_type="expand")
         
-        improper_types_coeffs =  improper_data[['improper_type', 'element_i', 'element_j', 'element_k', 'element_l']].drop_duplicates()
-        improper_types_coeffs = improper_types_coeffs.sort_values(by='improper_type').reset_index(drop=True)
+        cols_to_merge = ['improper_type', 'K_gromacs', 'phi_s_gromacs', 'n_gromacs']
 
-        improper_types_coeffs = improper_types_coeffs.merge(
-            improper_coeffs[['improper_type', 'K_gromacs', 'phi_s_gromacs', 'n_gromacs']],
-            on='improper_type',
-            how='left'
-        )
-    
-    if lammps_data.shape[1] == 3:
-        improper_style='harmonic'
-        column_names=['improper_type','k_lammps','theta0_deg']
-        improper_coeffs=pd.DataFrame(lammps_data, columns=column_names[:lammps_data.shape[1]])
+    elif lammps_data.shape[1] == 3:
+        improper_style = 'harmonic'
+        column_names = ['improper_type', 'k_lammps', 'theta0_deg']
+        improper_coeffs = pd.DataFrame(lammps_data, columns=column_names[:lammps_data.shape[1]])
 
-        improper_coeffs['k_eff_gromacs']=improper_coeffs['k_lammps']*4.184*2
-
-    improper_types_coeffs =  improper_data[['dihedral_type', 'element_i', 'element_j','element_k','element_l']].drop_duplicates()
-    improper_types_coeffs =  improper_types_coeffs.rename(columns={'dihedral_type':'improper_type'})
-    improper_types_coeffs =  improper_types_coeffs.sort_values(by='improper_type').reset_index(drop=True)
+        improper_coeffs['k_eff_gromacs'] = improper_coeffs['k_lammps'] * 4.184 * 2
+        
+        cols_to_merge = ['improper_type', 'k_eff_gromacs', 'theta0_deg']
 
     improper_types_coeffs = improper_types_coeffs.merge(
-    improper_coeffs[['improper_type', 'k_eff_gromacs', 'theta0_deg']],
-    on='improper_type',
-    how='left'  # Use 'left' to preserve existing rows in improper_types_coeffs
+        improper_coeffs[cols_to_merge],
+        on='improper_type',
+        how='left'  
     )
       
-    return improper_types_coeffs,improper_style
+    return improper_types_coeffs, improper_style
 
 def extract_box_params(lines):
     xy, xz, yz = 0,0,0
